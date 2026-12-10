@@ -1,0 +1,250 @@
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
+const User = require('../models/User');
+const { revokeToken } = require('../middleware/auth');
+const mailer = require('../utils/mailer');
+const { DEMO_MODE, DEMO_PASSWORD, findDemoUserByEmail, findDemoUserById } = require('../utils/demo');
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+
+// Reset tokens are persisted only as a SHA-256 hash, so a database leak cannot be
+// turned into working reset links. The raw token exists only in the email.
+function hashResetToken(token) {
+    return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+function generateToken(user) {
+    return jwt.sign(
+        { id: user._id || user.id, email: user.email, role: user.role, name: user.name },
+        process.env.JWT_SECRET,
+        { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+    );
+}
+
+function generateRefreshToken(user) {
+    return jwt.sign(
+        { id: user._id || user.id, type: 'refresh' },
+        process.env.JWT_SECRET,
+        { expiresIn: '30d' }
+    );
+}
+
+function validateEmail(email) {
+    return EMAIL_REGEX.test(email);
+}
+
+function validatePassword(password) {
+    return PASSWORD_REGEX.test(password);
+}
+
+async function handleLogin(req, res, allowedRoles, errorMessage) {
+    try {
+        const { email, password } = req.body;
+        if (!email || !password) {
+            return res.status(400).json({ success: false, message: 'Email and password are required.' });
+        }
+
+        if (DEMO_MODE) {
+            const user = findDemoUserByEmail(email);
+            if (!user) {
+                return res.status(404).json({ success: false, message: 'Demo account not found. Use student@demo.com, faculty@demo.com or hod@demo.com.' });
+            }
+            if (!allowedRoles.includes(user.role)) {
+                return res.status(400).json({ success: false, message: errorMessage });
+            }
+            if (password !== DEMO_PASSWORD) {
+                return res.status(400).json({ success: false, message: `Incorrect password. Demo password is ${DEMO_PASSWORD}.` });
+            }
+            return res.json({
+                success: true,
+                user,
+                token: generateToken(user),
+                refreshToken: generateRefreshToken(user),
+                demo: true,
+            });
+        }
+
+        if (!validateEmail(email)) {
+            return res.status(400).json({ success: false, message: 'Invalid email format.' });
+        }
+
+        const user = await User.findOne({ email: email.toLowerCase() });
+        if (!user) return res.status(404).json({ success: false, message: 'Account not found. Please sign up first.' });
+        if (!allowedRoles.includes(user.role)) {
+            return res.status(400).json({ success: false, message: errorMessage });
+        }
+
+        if (user.lockUntil && user.lockUntil > new Date()) {
+            return res.status(423).json({ success: false, message: 'Account is temporarily locked. Please try again later.' });
+        }
+
+        const isMatch = await bcrypt.compare(password, user.password);
+        if (!isMatch) {
+            user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+            if (user.failedLoginAttempts >= 5) {
+                user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+                user.failedLoginAttempts = 0;
+            }
+            await user.save();
+            return res.status(400).json({ success: false, message: 'Incorrect password.' });
+        }
+
+        user.failedLoginAttempts = 0;
+        user.lockUntil = null;
+        await user.save();
+
+        const token = generateToken(user);
+        const refreshToken = generateRefreshToken(user);
+        user.refreshToken = refreshToken;
+        await user.save();
+
+        const userObj = user.toObject();
+        delete userObj.password;
+        delete userObj.refreshToken;
+        delete userObj.passwordResetToken;
+        delete userObj.passwordResetExpires;
+        res.json({ success: true, user: userObj, token, refreshToken });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+}
+
+exports.studentLogin = async (req, res) => handleLogin(req, res, ['student'], 'This is not a student account.');
+exports.facultyLogin = async (req, res) => handleLogin(req, res, ['faculty', 'od_checker'], 'This is not a faculty account.');
+exports.hodLogin = async (req, res) => handleLogin(req, res, ['hod'], 'This is not an HOD account.');
+
+exports.getMe = async (req, res) => {
+    try {
+        if (DEMO_MODE) {
+            const demoUser = findDemoUserById(req.user.id);
+            if (!demoUser) return res.status(404).json({ success: false, message: 'Demo user not found.' });
+            return res.json({ success: true, user: demoUser });
+        }
+        const user = await User.findById(req.user.id).select('-password -refreshToken -passwordResetToken -passwordResetExpires');
+        if (!user) return res.status(404).json({ success: false, message: 'User not found.' });
+        res.json({ success: true, user });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+exports.refreshToken = async (req, res) => {
+    try {
+        const { refreshToken } = req.body;
+        if (!refreshToken) return res.status(400).json({ success: false, message: 'Refresh token is required.' });
+
+        const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
+        if (decoded.type !== 'refresh') return res.status(401).json({ success: false, message: 'Invalid token type.' });
+
+        if (DEMO_MODE) {
+            const demoUser = findDemoUserById(decoded.id);
+            if (!demoUser) return res.status(401).json({ success: false, message: 'Invalid refresh token.' });
+            return res.json({ success: true, token: generateToken(demoUser) });
+        }
+
+        const user = await User.findById(decoded.id);
+        if (!user || user.refreshToken !== refreshToken) {
+            return res.status(401).json({ success: false, message: 'Invalid refresh token.' });
+        }
+
+        const token = generateToken(user);
+        res.json({ success: true, token });
+    } catch (err) {
+        res.status(401).json({ success: false, message: 'Invalid or expired refresh token.' });
+    }
+};
+
+exports.logout = async (req, res) => {
+    try {
+        const authHeader = req.headers.authorization;
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            const token = authHeader.split(' ')[1];
+            revokeToken(token);
+        }
+        if (DEMO_MODE) {
+            return res.json({ success: true, message: 'Logged out successfully.' });
+        }
+        const user = await User.findById(req.user.id);
+        if (user) {
+            user.refreshToken = null;
+            await user.save();
+        }
+        res.json({ success: true, message: 'Logged out successfully.' });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+const GENERIC_RESET_MESSAGE = 'If an account with that email exists, a password reset link has been sent.';
+
+exports.forgotPassword = async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email || !validateEmail(email)) {
+            return res.status(400).json({ success: false, message: 'Valid email is required.' });
+        }
+
+        // Without an SMTP endpoint no mail can leave the server. Say so instead of
+        // answering "sent" to a request that silently delivered nothing. This is a
+        // server-wide condition, not per-address, so it reveals nothing about accounts.
+        if (!mailer.isConfigured()) {
+            return res.status(503).json({
+                success: false,
+                message: 'Password reset email is not configured on the server. Please contact the administrator.',
+            });
+        }
+
+        const user = await User.findOne({ email: email.toLowerCase() });
+
+        if (user) {
+            const resetToken = crypto.randomBytes(32).toString('hex');
+            user.passwordResetToken = hashResetToken(resetToken);
+            user.passwordResetExpires = new Date(Date.now() + 60 * 60 * 1000);
+            await user.save();
+
+            // Sent in the background so the response takes the same path and the
+            // same time whether or not the account exists (no enumeration).
+            mailer.sendPasswordResetEmail({ to: user.email, name: user.name, token: resetToken })
+                .catch((err) => {
+                    console.error(`[EMAIL] Password reset email to ${user.email} failed: ${err.message}`);
+                });
+        }
+
+        res.json({ success: true, message: GENERIC_RESET_MESSAGE });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+exports.resetPassword = async (req, res) => {
+    try {
+        const { token, newPassword } = req.body;
+        if (!token || !newPassword) {
+            return res.status(400).json({ success: false, message: 'Token and new password are required.' });
+        }
+        if (!validatePassword(newPassword)) {
+            return res.status(400).json({ success: false, message: 'Password must be at least 8 characters with uppercase, lowercase, and number.' });
+        }
+
+        if (typeof token !== 'string' || token.length > 200) {
+            return res.status(400).json({ success: false, message: 'Invalid or expired reset token.' });
+        }
+
+        const user = await User.findOne({
+            passwordResetToken: hashResetToken(token),
+            passwordResetExpires: { $gt: new Date() }
+        });
+        if (!user) return res.status(400).json({ success: false, message: 'Invalid or expired reset token.' });
+
+        user.password = await bcrypt.hash(newPassword, 10);
+        user.passwordResetToken = null;
+        user.passwordResetExpires = null;
+        await user.save();
+
+        res.json({ success: true, message: 'Password reset successfully.' });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
