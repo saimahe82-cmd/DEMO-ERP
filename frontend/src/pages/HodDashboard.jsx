@@ -82,14 +82,17 @@ const HodDashboard = () => {
     const loadListData = useCallback(async () => {
         try {
             if (listType === 'student') {
-                const params: any = {};
+                const params = {};
                 if (listYearFilter !== 'all') params.year = listYearFilter;
+                if (user?.department) params.department = user.department;
                 const data = await leaveService.getAllStudents(params);
                 if (data && data.success) {
                     setStudentList(data.students || []);
                 }
             } else {
-                const data = await leaveService.getAllFaculty();
+                const params = {};
+                if (user?.department) params.department = user.department;
+                const data = await leaveService.getAllFaculty(params);
                 if (data && data.success) {
                     setFacultyListAll(data.faculty || []);
                 }
@@ -97,7 +100,7 @@ const HodDashboard = () => {
         } catch (err) {
             console.error('Failed to load list data:', err);
         }
-    }, [listType, listYearFilter]);
+    }, [listType, listYearFilter, user?.department]);
 
     useEffect(() => {
         loadRequests();
@@ -138,13 +141,9 @@ const HodDashboard = () => {
             ? ['Name', 'Email', 'Register No', 'Department', 'Year', 'Phone']
             : ['Name', 'Email', 'Department', 'Subject', 'Phone'];
 
-        const rows = list.map(u => [
-            u.name || '',
-            u.email || '',
-            listType === 'student' ? (u.registerNo || '') : (u.department || ''),
-            listType === 'student' ? (u.year || '') : (u.subject || ''),
-            listType === 'student' ? (u.phone || '') : (u.phone || ''),
-        ]);
+        const rows = list.map(u => listType === 'student'
+            ? [u.name || '', u.email || '', u.registerNo || '', u.department || '', u.year || '', u.phone || '']
+            : [u.name || '', u.email || '', u.department || '', u.subject || '', u.phone || '']);
 
         const csvContent = [
             headers.join(','),
@@ -163,7 +162,7 @@ const HodDashboard = () => {
     };
 
     const getYearLabel = (year) => {
-        const labels: Record<string, string> = { '1': '1st Year', '2': '2nd Year', '3': '3rd Year', '4': '4th Year' };
+        const labels = { '1': '1st Year', '2': '2nd Year', '3': '3rd Year', '4': '4th Year' };
         return labels[year] || year;
     };
 
@@ -747,7 +746,7 @@ const HodDashboard = () => {
                                         </thead>
                                         <tbody>
                                             {(listType === 'student' ? studentList : facultyListAll).map((user, idx) => (
-                                                <tr key={user.id || user._id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.2s', cursor: 'pointer' }}>
+                                                <tr key={user.id || user._id} onClick={() => openUserDetail(user)} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.2s', cursor: 'pointer' }}>
                                                     {listType === 'student' ? (
                                                         <>
                                                             <td style={{ padding: '1rem', fontWeight: 600, color: '#1e293b', fontSize: '0.875rem' }}>{user.name}</td>

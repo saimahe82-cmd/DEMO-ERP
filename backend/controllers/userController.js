@@ -211,12 +211,16 @@ exports.getUsersByDepartment = async (req, res) => {
     }
 };
 
+// Escape user input before it goes into a regular expression.
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 exports.getAllStudents = async (req, res) => {
     try {
         const { year, department } = req.query;
         const query = { role: 'student' };
-        if (year) query.year = year;
-        if (department) query.department = department;
+        // Accept both "2" and "2nd Year" so the year filter works with old data.
+        if (year) query.year = { $regex: `^${escapeRegex(year)}`, $options: 'i' };
+        if (department) query.department = { $regex: `^${escapeRegex(department)}$`, $options: 'i' };
         const students = await User.find(query)
             .select('-password -refreshToken -passwordResetToken -passwordResetExpires -__v')
             .sort({ year: 1, name: 1 });
@@ -230,7 +234,7 @@ exports.getAllFaculty = async (req, res) => {
     try {
         const { department } = req.query;
         const query = { role: 'faculty' };
-        if (department) query.department = department;
+        if (department) query.department = { $regex: `^${escapeRegex(department)}$`, $options: 'i' };
         const faculty = await User.find(query)
             .select('-password -refreshToken -passwordResetToken -passwordResetExpires -__v')
             .sort({ name: 1 });
