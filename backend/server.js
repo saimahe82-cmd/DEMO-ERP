@@ -92,6 +92,24 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 // Uploaded files are private: authenticated, attachment-only downloads (no static mount)
 app.use('/uploads', fileRoutes);
 
+// Demo mode has no database. Answer dashboard read requests with empty data so
+// pages load instantly instead of waiting for MongoDB queries to time out.
+if (DEMO_MODE) {
+    const emptyList = (key) => (req, res) => res.json({ success: true, [key]: [], count: 0 });
+    app.get('/api/leaves/all', emptyList('requests'));
+    app.get('/api/leaves/my', emptyList('requests'));
+    app.get('/api/leaves/pending/faculty', emptyList('requests'));
+    app.get('/api/leaves/pending/hod', emptyList('requests'));
+    app.get('/api/leaves/overdue-od-proofs', emptyList('requests'));
+    app.get('/api/leaves/faculty-list', emptyList('faculty'));
+    app.get('/api/leaves/my/stats', (req, res) => res.json({
+        success: true,
+        stats: { balance: 12, approved: 0, pending: 0, rejected: 0 },
+    }));
+    app.get('/api/notifications', emptyList('notifications'));
+    app.get('/api/student-extra/:email', (req, res) => res.json({ success: true, data: {} }));
+}
+
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);

@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
+const { DEMO_MODE, DEMO_DEPARTMENT, getDemoUsersByRole } = require('../utils/demo');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
@@ -180,6 +181,18 @@ exports.getStudentsForFaculty = async (req, res) => {
 
 exports.getUsersByDepartment = async (req, res) => {
     try {
+        if (DEMO_MODE) {
+            const students = getDemoUsersByRole('student');
+            // Include the demo HOD so all three demo accounts appear in the HOD views.
+            const faculty = [...getDemoUsersByRole('faculty'), ...getDemoUsersByRole('hod')];
+            return res.json({
+                success: true,
+                department: DEMO_DEPARTMENT,
+                students,
+                faculty,
+                counts: { students: students.length, faculty: faculty.length },
+            });
+        }
         const hod = await User.findById(req.user.id);
         if (!hod) return res.status(404).json({ success: false, message: 'HOD not found.' });
         const hodDepartment = hod?.department?.toLowerCase();
@@ -216,6 +229,11 @@ const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$
 
 exports.getAllStudents = async (req, res) => {
     try {
+        if (DEMO_MODE) {
+            const { year } = req.query;
+            const students = getDemoUsersByRole('student').filter((u) => !year || u.year === year);
+            return res.json({ success: true, students, count: students.length });
+        }
         const { year, department } = req.query;
         const query = { role: 'student' };
         // Accept both "2" and "2nd Year" so the year filter works with old data.
@@ -232,6 +250,10 @@ exports.getAllStudents = async (req, res) => {
 
 exports.getAllFaculty = async (req, res) => {
     try {
+        if (DEMO_MODE) {
+            const faculty = [...getDemoUsersByRole('faculty'), ...getDemoUsersByRole('hod')];
+            return res.json({ success: true, faculty, count: faculty.length });
+        }
         const { department } = req.query;
         const query = { role: 'faculty' };
         if (department) query.department = { $regex: `^${escapeRegex(department)}$`, $options: 'i' };
