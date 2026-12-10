@@ -607,9 +607,6 @@ const HodDashboard = () => {
                         </div>
                     )}
 
-                </div>
-            </div>
-
             {/* ── MODAL ── */}
             {modalOpen && selectedRequest && (
                 <div className="modal-overlay" onClick={(e) => { if (e.target.className === 'modal-overlay') closeModal(); }}>
@@ -795,6 +792,9 @@ const HodDashboard = () => {
                     </div>
                 </div>
             )}
+
+                </div>
+            </div>
 
             {/* ── USER DETAIL MODAL ── */}
             {showDetailModal && selectedUser && (
