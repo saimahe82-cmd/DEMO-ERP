@@ -41,10 +41,11 @@ const HodDashboard = () => {
     const pageSize = 20;
 
     // List page state
-    const [listType, setListType] = useState('student'); // 'student' | 'faculty'
+    const [listType, setListType] = useState('student'); // 'student' | 'faculty' | 'hod'
     const [listYearFilter, setListYearFilter] = useState('all'); // 'all' | '1' | '2' | '3' | '4'
     const [studentList, setStudentList] = useState([]);
     const [facultyListAll, setFacultyListAll] = useState([]);
+    const [hodList, setHodList] = useState([]);
     const [selectedUser, setSelectedUser] = useState(null);
     const [showDetailModal, setShowDetailModal] = useState(false);
 
@@ -89,12 +90,19 @@ const HodDashboard = () => {
                 if (data && data.success) {
                     setStudentList(data.students || []);
                 }
-            } else {
+            } else if (listType === 'faculty') {
                 const params = {};
                 if (user?.department) params.department = user.department;
                 const data = await leaveService.getAllFaculty(params);
                 if (data && data.success) {
                     setFacultyListAll(data.faculty || []);
+                }
+            } else {
+                const params = {};
+                if (user?.department) params.department = user.department;
+                const data = await leaveService.getAllHod(params);
+                if (data && data.success) {
+                    setHodList(data.hods || []);
                 }
             }
         } catch (err) {
@@ -131,7 +139,7 @@ const HodDashboard = () => {
     };
 
     const downloadList = () => {
-        const list = listType === 'student' ? studentList : facultyListAll;
+        const list = listType === 'student' ? studentList : listType === 'faculty' ? facultyListAll : hodList;
         if (!list || list.length === 0) {
             showNotification('⚠️ No data to download.');
             return;
@@ -139,11 +147,15 @@ const HodDashboard = () => {
 
         const headers = listType === 'student'
             ? ['Name', 'Email', 'Register No', 'Department', 'Year', 'Phone']
-            : ['Name', 'Email', 'Department', 'Subject', 'Phone'];
+            : listType === 'faculty'
+                ? ['Name', 'Email', 'Department', 'Subject', 'Phone']
+                : ['Name', 'Email', 'Department', 'Phone'];
 
         const rows = list.map(u => listType === 'student'
             ? [u.name || '', u.email || '', u.registerNo || '', u.department || '', u.year || '', u.phone || '']
-            : [u.name || '', u.email || '', u.department || '', u.subject || '', u.phone || '']);
+            : listType === 'faculty'
+                ? [u.name || '', u.email || '', u.department || '', u.subject || '', u.phone || '']
+                : [u.name || '', u.email || '', u.department || '', u.phone || '']);
 
         const csvContent = [
             headers.join(','),
@@ -394,6 +406,25 @@ const HodDashboard = () => {
                                             ))
                                         ) : (
                                             <div style={{ fontSize: '0.875rem', color: '#94a3b8', textAlign: 'center', padding: '1rem' }}>No faculty found</div>
+                                        )}
+                                    </div>
+                                </div>
+                                <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '0.75rem', padding: '1.5rem' }}>
+                                    <h3 style={{ margin: '0 0 1rem', color: '#1e293b', fontSize: '1.125rem' }}>
+                                        <i className="fas fa-user-tie" style={{ marginRight: '0.5rem', color: '#8b5cf6' }}></i>
+                                        HOD ({(departmentMembers.hods || []).length})
+                                    </h3>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '0.75rem' }}>
+                                        {(departmentMembers.hods || []).length > 0 ? (
+                                            departmentMembers.hods.map(h => (
+                                                <div key={h.email} style={{ background: '#f8fafc', borderRadius: '0.5rem', padding: '0.75rem', border: '1px solid #f1f5f9' }}>
+                                                    <div style={{ fontWeight: 600, fontSize: '0.875rem', color: '#1e293b' }}>{h.name}</div>
+                                                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{h.email}</div>
+                                                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Head of Department</div>
+                                                </div>
+                                            ))
+                                        ) : (
+                                            <div style={{ fontSize: '0.875rem', color: '#94a3b8', textAlign: 'center', padding: '1rem' }}>No HOD found</div>
                                         )}
                                     </div>
                                 </div>
@@ -665,11 +696,11 @@ const HodDashboard = () => {
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
                                 <i className="fas fa-list" style={{ fontSize: '1.5rem', color: '#4f46e5' }}></i>
                                 <h1 style={{ margin: 0, color: '#1e293b', fontSize: '1.5rem', fontWeight: 700 }}>
-                                    {listType === 'student' ? 'Student List' : 'Faculty List'}
+                                    {listType === 'student' ? 'Student List' : listType === 'faculty' ? 'Faculty List' : 'HOD List'}
                                 </h1>
                             </div>
                             <p style={{ color: '#64748b', fontSize: '0.875rem', margin: 0 }}>
-                                {listType === 'student' ? studentList.length : facultyListAll.length} record{listType === 'student' ? studentList.length === 1 || studentList.length === 0 ? '' : 's' : facultyListAll.length === 1 ? '' : 's'} found
+                                {listType === 'student' ? studentList.length : listType === 'faculty' ? facultyListAll.length : hodList.length} record found
                             </p>
                         </div>
                         <button onClick={downloadList} style={{
@@ -692,6 +723,7 @@ const HodDashboard = () => {
                             >
                                 <option value="student">🎓 Students</option>
                                 <option value="faculty">👨‍🏫 Faculty</option>
+                                <option value="hod">🎩 HOD</option>
                             </select>
                         </div>
                         {listType === 'student' && (
@@ -715,16 +747,16 @@ const HodDashboard = () => {
                     {/* List Table */}
                     <div className="card table-card" style={{ border: '1px solid #e2e8f0', borderRadius: '1rem', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
                         <div style={{ padding: '1.5rem' }}>
-                            {(listType === 'student' ? studentList : facultyListAll).length === 0 ? (
+                            {(listType === 'student' ? studentList : listType === 'faculty' ? facultyListAll : hodList).length === 0 ? (
                                 <div style={{ textAlign: 'center', padding: '4rem 2rem', color: '#94a3b8' }}>
                                     <div style={{ fontSize: '3rem', marginBottom: '1rem', display: 'block', opacity: 0.5 }}>
-                                        {listType === 'student' ? '🎓' : '👨‍🏫'}
+                                        {listType === 'student' ? '🎓' : listType === 'faculty' ? '👨‍🏫' : '🎩'}
                                     </div>
                                     <h3 style={{ margin: '0 0 0.5rem', color: '#334155', fontSize: '1.125rem', fontWeight: 600 }}>
-                                        No {listType === 'student' ? 'students' : 'faculty'} found
+                                        No {listType === 'student' ? 'students' : listType === 'faculty' ? 'faculty' : 'HODs'} found
                                     </h3>
                                     <p style={{ margin: 0, color: '#64748b', fontSize: '0.875rem' }}>
-                                        {listType === 'student' ? 'No student records match your current filters.' : 'No faculty records found in your department.'}
+                                        {listType === 'student' ? 'No student records match your current filters.' : listType === 'faculty' ? 'No faculty records found in your department.' : 'No HOD records found in your department.'}
                                     </p>
                                 </div>
                             ) : (
@@ -732,17 +764,18 @@ const HodDashboard = () => {
                                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
                                         <thead>
                                             <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
-                                                {listType === 'student'
-                                                    ? ['Name', 'Email', 'Register No', 'Department', 'Year', 'Action'].map(h => (
-                                                        <th key={h} style={{ padding: '1rem', textAlign: 'left', fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: 'none', whiteSpace: 'nowrap' }}>{h}</th>
-                                                    ))
-                                                    : ['Name', 'Email', 'Department', 'Subject', 'Action'].map(h => (
-                                                        <th key={h} style={{ padding: '1rem', textAlign: 'left', fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: 'none', whiteSpace: 'nowrap' }}>{h}</th>
-                                                    ))}
+                                                {(listType === 'student'
+                                                    ? ['Name', 'Email', 'Register No', 'Department', 'Year', 'Action']
+                                                    : listType === 'faculty'
+                                                        ? ['Name', 'Email', 'Department', 'Subject', 'Action']
+                                                        : ['Name', 'Email', 'Department', 'Phone', 'Action']
+                                                ).map(h => (
+                                                    <th key={h} style={{ padding: '1rem', textAlign: 'left', fontSize: '0.75rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', borderBottom: 'none', whiteSpace: 'nowrap' }}>{h}</th>
+                                                ))}
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {(listType === 'student' ? studentList : facultyListAll).map((user, idx) => (
+                                            {(listType === 'student' ? studentList : listType === 'faculty' ? facultyListAll : hodList).map((user, idx) => (
                                                 <tr key={user.id || user._id} onClick={() => openUserDetail(user)} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.2s', cursor: 'pointer' }}>
                                                     {listType === 'student' ? (
                                                         <>
@@ -765,12 +798,28 @@ const HodDashboard = () => {
                                                                 </button>
                                                             </td>
                                                         </>
-                                                    ) : (
+                                                    ) : listType === 'faculty' ? (
                                                         <>
                                                             <td style={{ padding: '1rem', fontWeight: 600, color: '#1e293b', fontSize: '0.875rem' }}>{user.name}</td>
                                                             <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.8125rem' }}>{user.email}</td>
                                                             <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.8125rem' }}>{user.department || '-'}</td>
                                                             <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.8125rem' }}>{user.subject || '-'}</td>
+                                                            <td style={{ padding: '1rem' }}>
+                                                                <button onClick={(e) => { e.stopPropagation(); openUserDetail(user); }} style={{
+                                                                    display: 'flex', alignItems: 'center', gap: '0.4rem',
+                                                                    padding: '0.4rem 0.8rem', background: '#4f46e5', color: '#fff',
+                                                                    border: 'none', borderRadius: '0.5rem', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer',
+                                                                }}>
+                                                                    <i className="fas fa-eye" style={{ fontSize: '0.75rem' }}></i> View
+                                                                </button>
+                                                            </td>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <td style={{ padding: '1rem', fontWeight: 600, color: '#1e293b', fontSize: '0.875rem' }}>{user.name}</td>
+                                                            <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.8125rem' }}>{user.email}</td>
+                                                            <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.8125rem' }}>{user.department || '-'}</td>
+                                                            <td style={{ padding: '1rem', color: '#64748b', fontSize: '0.8125rem' }}>{user.phone || '-'}</td>
                                                             <td style={{ padding: '1rem' }}>
                                                                 <button onClick={(e) => { e.stopPropagation(); openUserDetail(user); }} style={{
                                                                     display: 'flex', alignItems: 'center', gap: '0.4rem',
@@ -802,9 +851,9 @@ const HodDashboard = () => {
                     <div className="modal" style={{ background: '#fff', borderRadius: '1.25rem', width: '90%', maxWidth: '600px', maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)', animation: 'slideUp 0.3s ease' }} onClick={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.5rem 1.75rem', borderBottom: '1px solid #f1f5f9' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                                <i className={listType === 'student' ? 'fas fa-user-graduate' : 'fas fa-chalkboard-teacher'} style={{ fontSize: '1.25rem', color: listType === 'student' ? '#3b82f6' : '#10b981' }}></i>
+                                <i className={listType === 'student' ? 'fas fa-user-graduate' : listType === 'faculty' ? 'fas fa-chalkboard-teacher' : 'fas fa-user-tie'} style={{ fontSize: '1.25rem', color: listType === 'student' ? '#3b82f6' : listType === 'faculty' ? '#10b981' : '#8b5cf6' }}></i>
                                 <h2 style={{ margin: 0, color: '#1e293b', fontSize: '1.25rem', fontWeight: 700 }}>
-                                    {listType === 'student' ? 'Student Details' : 'Faculty Details'}
+                                    {listType === 'student' ? 'Student Details' : listType === 'faculty' ? 'Faculty Details' : 'HOD Details'}
                                 </h2>
                             </div>
                             <button onClick={closeUserDetail} style={{
@@ -849,6 +898,18 @@ const HodDashboard = () => {
                                     <div>
                                         <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.375rem' }}>Subject</label>
                                         <p style={{ margin: 0, color: '#1e293b', fontSize: '1rem', fontWeight: 500 }}>{selectedUser.subject || '-'}</p>
+                                    </div>
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.375rem' }}>Phone</label>
+                                        <p style={{ margin: 0, color: '#1e293b', fontSize: '1rem', fontWeight: 500 }}>{selectedUser.phone || '-'}</p>
+                                    </div>
+                                </>
+                            )}
+                            {listType === 'hod' && (
+                                <>
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.375rem' }}>Department</label>
+                                        <p style={{ margin: 0, color: '#1e293b', fontSize: '1rem', fontWeight: 500 }}>{selectedUser.department || '-'}</p>
                                     </div>
                                     <div>
                                         <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.375rem' }}>Phone</label>

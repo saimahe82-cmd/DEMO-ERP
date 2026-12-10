@@ -365,6 +365,13 @@ const db = {
         return data;
     },
 
+    getAllHod: async (params = {}) => {
+        const query = new URLSearchParams(params).toString();
+        const endpoint = `/users/all-hod${query ? '?' + query : ''}`;
+        const data = await apiRequest(endpoint);
+        return data;
+    },
+
     deleteRequest: async (id) => {
         await apiRequest(`/leaves/${id}`, { method: 'DELETE' });
         return { success: true };

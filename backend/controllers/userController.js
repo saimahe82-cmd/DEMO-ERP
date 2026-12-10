@@ -183,28 +183,32 @@ exports.getUsersByDepartment = async (req, res) => {
     try {
         if (DEMO_MODE) {
             const students = getDemoUsersByRole('student');
-            // Include the demo HOD so all three demo accounts appear in the HOD views.
-            const faculty = [...getDemoUsersByRole('faculty'), ...getDemoUsersByRole('hod')];
+            const faculty = getDemoUsersByRole('faculty');
+            const hods = getDemoUsersByRole('hod');
             return res.json({
                 success: true,
                 department: DEMO_DEPARTMENT,
                 students,
                 faculty,
-                counts: { students: students.length, faculty: faculty.length },
+                hods,
+                counts: { students: students.length, faculty: faculty.length, hod: hods.length },
             });
         }
         const hod = await User.findById(req.user.id);
         if (!hod) return res.status(404).json({ success: false, message: 'HOD not found.' });
         const hodDepartment = hod?.department?.toLowerCase();
         if (!hodDepartment) {
-            return res.json({ success: true, students: [], faculty: [], department: null });
+            return res.json({ success: true, students: [], faculty: [], hods: [], department: null });
         }
 
-        const [students, faculty] = await Promise.all([
+        const [students, faculty, hods] = await Promise.all([
             User.find({ role: 'student', department: { $regex: new RegExp(`^${hodDepartment}$`, 'i') } })
                 .select(SAFE_USER_PROJECTION)
                 .sort({ name: 1 }),
             User.find({ role: 'faculty', department: { $regex: new RegExp(`^${hodDepartment}$`, 'i') } })
+                .select(SAFE_USER_PROJECTION)
+                .sort({ name: 1 }),
+            User.find({ role: 'hod', department: { $regex: new RegExp(`^${hodDepartment}$`, 'i') } })
                 .select(SAFE_USER_PROJECTION)
                 .sort({ name: 1 }),
         ]);
@@ -214,9 +218,11 @@ exports.getUsersByDepartment = async (req, res) => {
             department: hodDepartment,
             students,
             faculty,
+            hods,
             counts: {
                 students: students.length,
                 faculty: faculty.length,
+                hod: hods.length,
             },
         });
     } catch (err) {
@@ -251,7 +257,7 @@ exports.getAllStudents = async (req, res) => {
 exports.getAllFaculty = async (req, res) => {
     try {
         if (DEMO_MODE) {
-            const faculty = [...getDemoUsersByRole('faculty'), ...getDemoUsersByRole('hod')];
+            const faculty = getDemoUsersByRole('faculty');
             return res.json({ success: true, faculty, count: faculty.length });
         }
         const { department } = req.query;
@@ -261,6 +267,24 @@ exports.getAllFaculty = async (req, res) => {
             .select('-password -refreshToken -passwordResetToken -passwordResetExpires -__v')
             .sort({ name: 1 });
         res.json({ success: true, faculty, count: faculty.length });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+exports.getAllHod = async (req, res) => {
+    try {
+        if (DEMO_MODE) {
+            const hods = getDemoUsersByRole('hod');
+            return res.json({ success: true, hods, count: hods.length });
+        }
+        const { department } = req.query;
+        const query = { role: 'hod' };
+        if (department) query.department = { $regex: `^${escapeRegex(department)}$`, $options: 'i' };
+        const hods = await User.find(query)
+            .select('-password -refreshToken -passwordResetToken -passwordResetExpires -__v')
+            .sort({ name: 1 });
+        res.json({ success: true, hods, count: hods.length });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }

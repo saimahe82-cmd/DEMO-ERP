@@ -13,5 +13,6 @@ router.get('/students/:facultyEmail/:type', authMiddleware, roleMiddleware('facu
 router.get('/by-department', authMiddleware, roleMiddleware('hod'), userController.getUsersByDepartment);
 router.get('/all-students', authMiddleware, roleMiddleware('hod'), userController.getAllStudents);
 router.get('/all-faculty', authMiddleware, roleMiddleware('hod'), userController.getAllFaculty);
+router.get('/all-hod', authMiddleware, roleMiddleware('hod'), userController.getAllHod);
 
 module.exports = router;

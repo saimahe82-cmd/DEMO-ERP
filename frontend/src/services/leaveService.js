@@ -187,6 +187,14 @@ const leaveService = {
         }
     },
 
+    getAllHod: async (params = {}) => {
+        try {
+            return await db.getAllHod(params);
+        } catch {
+            return { success: true, hods: [], count: 0 };
+        }
+    },
+
     deleteRequest: async (requestId) => {
         try {
             await db.deleteRequest(requestId);
